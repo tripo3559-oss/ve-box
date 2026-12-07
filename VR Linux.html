@@ -1,0 +1,801 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>VR Linux</title>
+<style>
+:root{--bg:#0b0d12;--panel:#151922;--line:#262c38;--fg:#e9edf5;--mute:#8a93a6;--acc:#6ea8ff;--ok:#3ecf8e;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:18px;max-width:480px;margin:0 auto;overflow:auto;
+  padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+h1{margin:0;font-size:34px;font-weight:650;letter-spacing:-.02em}
+.sub{margin:-8px 0 0;color:var(--mute)}
+.code{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px;display:grid;gap:4px}
+.code small{color:var(--mute);font-size:13px}
+.code b{font:600 38px/1.1 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.14em}
+.code span{font-size:13px;color:var(--mute)}
+.code span.ok{color:var(--ok)}
+button{font:inherit;color:inherit;border:0;border-radius:14px;padding:14px 16px;background:var(--panel);cursor:pointer}
+button.big{background:var(--acc);color:#071326;font-weight:650;font-size:18px;padding:18px}
+button.ghost{background:none;color:var(--acc);padding:8px 0;text-align:left}
+button:disabled{opacity:.45}
+input[type=text]{width:100%;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;-webkit-user-select:text;user-select:text}
+label.file{color:var(--acc);cursor:pointer;display:block;padding:8px 0}
+label.file input{display:none}
+.hint{color:var(--mute);font-size:13px;margin:0}
+.row{display:grid;gap:8px}
+#stage{position:fixed;background:#000;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;display:block}
+.css{position:absolute;top:0;height:100%;overflow:hidden;z-index:0;pointer-events:none}
+.t{position:absolute;bottom:12%;transform:translateX(-50%);z-index:2;max-width:42%;text-align:center;font-size:15px;line-height:1.3;background:#000b;color:#fff;padding:7px 12px;border-radius:12px;opacity:0;transition:opacity .25s;pointer-events:none}
+#tL{left:25%}#tR{left:75%}
+#stage.mono #tL{left:50%;max-width:80%}#stage.mono #tR{display:none}
+</style>
+</head>
+<body>
+
+<main id="home" class="screen">
+  <h1>VR Linux</h1>
+  <p class="sub">Tu computador y YouTube en un espacio 3D.</p>
+  <div class="code"><small>Código para el computador</small><b id="code">······</b><span id="st">Conectando…</span></div>
+  <button id="go" class="big">Entrar a VR</button>
+  <div class="row">
+    <button id="paste" class="ghost">Pegar enlace de YouTube</button>
+    <label class="file">Subir fondo 360 propio<input type="file" id="f360" accept="image/*"></label>
+    <button id="pcLink" class="ghost">Usar en el computador</button>
+  </div>
+  <p class="hint" id="hint">Mantén el teléfono en vertical. Dentro del visor, abre la mano un segundo para ver el menú.</p>
+</main>
+
+<main id="pc" class="screen" hidden>
+  <h1>Computador</h1>
+  <p class="sub">Escribe el código que muestra el visor.</p>
+  <input id="pcCode" type="text" inputmode="numeric" maxlength="6" placeholder="Código de 6 dígitos" autocomplete="off">
+  <button id="pcShare" class="big">Compartir pantalla o ventana</button>
+  <p class="hint">Puedes repetirlo para abrir varias ventanas.</p>
+  <input id="pcYt" type="text" placeholder="Enlace de YouTube" autocomplete="off">
+  <button id="pcYtSend">Abrir en el visor</button>
+  <p class="hint" id="pcSt"></p>
+</main>
+
+<div id="stage" hidden>
+  <div id="cssL" class="css"></div><div id="cssR" class="css"></div>
+  <canvas id="gl"></canvas>
+  <div id="tL" class="t"></div><div id="tR" class="t"></div>
+</div>
+
+<script>
+(function(){
+function show(m){var d=document.getElementById('err');if(!d){d=document.createElement('pre');d.id='err';d.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99;margin:0;padding:10px 12px;background:#5a1118;color:#fff;font:12px/1.35 ui-monospace,monospace;white-space:pre-wrap;max-height:40%;overflow:auto;-webkit-user-select:text;user-select:text';d.onclick=function(){d.remove();};document.body.appendChild(d);}d.textContent=m+'\n\n'+d.textContent;}
+window.addEventListener('error',function(e){show((e.message||'error')+'\n'+(e.filename||'')+':'+(e.lineno||'')+':'+(e.colno||'')+(e.error&&e.error.stack?'\n'+e.error.stack.split('\n').slice(0,4).join('\n'):'')+'\n'+location.href);});
+window.addEventListener('unhandledrejection',function(e){var r=e.reason||{};show('Promesa rechazada: '+(r.name||'')+' '+(r.message||r)+(r.stack?'\n'+r.stack.split('\n').slice(0,4).join('\n'):'')+'\n'+location.href);});
+})();
+</script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {CSS3DRenderer,CSS3DObject} from 'three/addons/renderers/CSS3DRenderer.js';
+
+const $=s=>document.querySelector(s),D=Math.PI/180;
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+};
+const S={view:store.get('view','visor'),env:0,photoUrl:null,hrot:store.get('hrot',0),hmir:store.get('hmir',false),
+  swap:store.get('swap',false),invY:store.get('invY',false),sound:false};
+const stage=$('#stage'),home=$('#home'),pcv=$('#pc');
+let started=false,myCode='',pcOn=false;
+const pendingYt=[],pendingStreams=[];
+
+function toast(m,ms=3000){
+  for(const id of ['#tL','#tR']){const e=$(id);e.textContent=m;e.style.opacity=m?1:0;}
+  clearTimeout(toast.t);toast.t=setTimeout(()=>{$('#tL').style.opacity=0;$('#tR').style.opacity=0;},ms);
+}
+
+/* ---------- YouTube: enlaces ---------- */
+function parseYT(s){
+  s=(s||'').trim();
+  try{
+    const u=new URL(s),list=u.searchParams.get('list');let v=u.searchParams.get('v');
+    if(!v){const p=u.pathname.split('/').filter(Boolean);
+      if(u.hostname.includes('youtu.be'))v=p[0];else if(['shorts','embed','live'].includes(p[0]))v=p[1];}
+    if(v&&/^[\w-]{11}$/.test(v))return{v,list};
+    if(list)return{list};
+  }catch(e){}
+  return /^[\w-]{11}$/.test(s)?{v:s}:null;
+}
+let ytList=store.get('yt',[]);
+
+/* ---------- Pantalla de inicio ---------- */
+$('#hint').textContent+=' Para el computador abre esta página con #pc al final.';
+$('#paste').onclick=async()=>{
+  try{
+    const t=await navigator.clipboard.readText(),info=parseYT(t);
+    if(!info){$('#hint').textContent='No encontré un enlace de YouTube en el portapapeles.';return;}
+    pendingYt.push(info);$('#hint').textContent='Enlace listo: se abrirá al entrar.';
+  }catch(e){$('#hint').textContent='Safari no dejó leer el portapapeles. Envía el enlace desde el computador.';}
+};
+$('#f360').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  S.photoUrl=URL.createObjectURL(f);$('#hint').textContent='Fondo 360 cargado.';
+  if(started)applyPhoto();
+};
+$('#pcLink').onclick=()=>{home.hidden=true;pcv.hidden=false;};
+if(location.hash==='#pc'){home.hidden=true;pcv.hidden=false;}
+
+/* ---------- Conexión: lado visor ---------- */
+function startPeer(){
+  myCode=String(Math.floor(100000+Math.random()*900000));
+  $('#code').textContent=myCode;
+  const peer=new Peer('vrlinux-'+myCode);
+  peer.on('open',()=>{$('#st').textContent='Listo para conectar';$('#st').className='ok';});
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id')startPeer();
+    else{$('#st').textContent='Sin conexión ('+e.type+') '+(e.message||'');$('#st').className='';}
+  });
+  peer.on('connection',c=>{
+    c.on('data',d=>{
+      if(d&&d.t==='yt'){const i=parseYT(d.url);if(!i)return;if(started)addYouTube(i);else pendingYt.push(i);}
+    });
+  });
+  peer.on('call',call=>{
+    call.answer();let got=false;
+    call.on('stream',st=>{
+      if(got)return;got=true;pcOn=true;
+      if(started){addScreen(st);toast('Pantalla del computador conectada');drawMenu();}else pendingStreams.push(st);
+      $('#st').textContent='Computador conectado';$('#st').className='ok';
+    });
+    call.on('close',()=>{pcOn=false;if(started)drawMenu();});
+  });
+}
+try{startPeer();}catch(e){$('#st').textContent='Sin conexión: '+(e.name||'')+' '+(e.message||e);}
+
+/* ---------- Conexión: lado computador ---------- */
+let pcPeer=null,pcConn=null,pcShared=0;
+const pcMsg=m=>{$('#pcSt').textContent=m;};
+async function pcEnsure(code){
+  if(!pcPeer){
+    pcPeer=new Peer();
+    await new Promise((ok,fail)=>{pcPeer.on('open',ok);pcPeer.on('error',fail);});
+  }
+  if(!pcConn||!pcConn.open||pcConn.peer!=='vrlinux-'+code){
+    pcConn=pcPeer.connect('vrlinux-'+code,{reliable:true});
+  }
+}
+const pcCodeOk=()=>{const c=$('#pcCode').value.trim();if(/^\d{6}$/.test(c))return c;pcMsg('Escribe el código de 6 dígitos del visor.');return null;};
+$('#pcShare').onclick=async()=>{
+  const code=pcCodeOk();if(!code)return;
+  try{
+    await pcEnsure(code);
+    const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false});
+    const call=pcPeer.call('vrlinux-'+code,st);
+    st.getVideoTracks()[0].addEventListener('ended',()=>call.close());
+    pcShared++;pcMsg('Compartiendo '+pcShared+' ventana(s).');
+  }catch(e){pcMsg('Error: '+(e.message||e.type||e));}
+};
+$('#pcYtSend').onclick=async()=>{
+  const code=pcCodeOk();if(!code)return;
+  const url=$('#pcYt').value.trim();
+  if(!parseYT(url)){pcMsg('Ese enlace de YouTube no es válido.');return;}
+  try{
+    await pcEnsure(code);
+    const send=()=>{pcConn.send({t:'yt',url});pcMsg('Enviado al visor.');$('#pcYt').value='';};
+    if(pcConn.open)send();else pcConn.on('open',send);
+  }catch(e){pcMsg('Error: '+(e.message||e.type||e));}
+};
+
+/* ---------- Escena ---------- */
+let renderer,scene,rig,head,camL,camR,cssL,cssR,sceneL,sceneR,cssCamL,cssCamR,menu,cursor,holeMat;
+let SW=1,SH=1,EW=1,STEREO=true,viewTheta=90;
+const wins=[],envs=[];
+const eu=new THREE.Euler(),_p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3(),_v=new THREE.Vector3(),_qi=new THREE.Quaternion();
+const ENV_NAMES=['Espacio','Sala','Atardecer','Bosque','Foto 360'];
+const ENV_COL=['#0a0d24','#6b4a32','#e8814f','#3f7d3a','#4a5060'];
+const ENV_FOG=[null,null,null,[0xcfe8ff,15,70],null];
+
+function initScene(){
+  renderer=new THREE.WebGLRenderer({canvas:$('#gl'),antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.autoClear=false;
+  scene=new THREE.Scene();
+  rig=new THREE.Group();scene.add(rig);
+  head=new THREE.Group();head.position.y=1.6;rig.add(head);
+  camL=new THREE.PerspectiveCamera(85,1,0.05,300);camR=new THREE.PerspectiveCamera(85,1,0.05,300);
+  camL.position.x=-0.032;camR.position.x=0.032;head.add(camL,camR);
+  sceneL=new THREE.Scene();sceneR=new THREE.Scene();
+  cssCamL=new THREE.PerspectiveCamera(85,1,0.05,300);cssCamR=new THREE.PerspectiveCamera(85,1,0.05,300);
+  cssL=new CSS3DRenderer();cssR=new CSS3DRenderer();
+  $('#cssL').appendChild(cssL.domElement);$('#cssR').appendChild(cssR.domElement);
+  /* Un plano "hueco": deja ver el HTML que hay detrás del canvas (YouTube) y deja que otros objetos 3D lo tapen */
+  holeMat=new THREE.MeshBasicMaterial({color:0x000000,opacity:0,blending:THREE.NoBlending,side:THREE.DoubleSide});
+  cursor=makeCursor();
+  addEventListener('resize',layout);
+  addEventListener('orientationchange',()=>setTimeout(layout,250));
+  menu=makeMenu();
+}
+
+function layout(){
+  if(!renderer)return;
+  const W=innerWidth,H=innerHeight,land=W>H,vr=S.view==='visor';
+  const rot=!land&&vr;
+  SW=rot?H:W;SH=rot?W:H;STEREO=vr;EW=vr?SW/2:SW;
+  stage.style.width=SW+'px';stage.style.height=SH+'px';
+  stage.style.left=(W-SW)/2+'px';stage.style.top=(H-SH)/2+'px';
+  stage.style.transform=rot?'rotate('+viewTheta+'deg)':'none';
+  stage.classList.toggle('mono',!vr);
+  renderer.setSize(SW,SH);
+  for(const c of [camL,camR,cssCamL,cssCamR]){c.aspect=EW/SH;c.updateProjectionMatrix();}
+  cssL.setSize(EW,SH);cssR.setSize(EW,SH);
+  const a=$('#cssL'),b=$('#cssR');
+  a.style.left='0';a.style.width=EW+'px';
+  b.style.left=EW+'px';b.style.width=EW+'px';b.style.display=vr?'block':'none';
+}
+
+/* ---------- Fondos ---------- */
+/* ---------- Entornos 3D ---------- */
+function skyDome(stops){
+  const c=document.createElement('canvas');c.width=4;c.height=256;
+  const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,256);
+  stops.forEach(([o,col])=>gr.addColorStop(o,col));
+  g.fillStyle=gr;g.fillRect(0,0,4,256);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.SphereGeometry(100,32,16),new THREE.MeshBasicMaterial({map:t,side:THREE.BackSide,fog:false}));
+}
+function lights(g){
+  g.add(new THREE.HemisphereLight(0xffffff,0x555566,1.8));
+  const d=new THREE.DirectionalLight(0xffffff,1.4);d.position.set(3,6,2);g.add(d);
+}
+function buildEnv(i){
+  const g=new THREE.Group();
+  const flat=(r,col,y=0)=>{const m=new THREE.Mesh(new THREE.CircleGeometry(r,48),new THREE.MeshStandardMaterial({color:col}));m.rotation.x=-Math.PI/2;m.position.y=y;return m;};
+  if(i===0){
+    g.add(skyDome([[0,'#02030a'],[1,'#02030a']]));
+    const n=1500,a=new Float32Array(n*3);
+    for(let k=0;k<n;k++){const v=new THREE.Vector3().randomDirection().multiplyScalar(80);a.set([v.x,v.y,v.z],k*3);}
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(a,3));
+    g.add(new THREE.Points(geo,new THREE.PointsMaterial({color:0xffffff,size:0.4,fog:false})));
+    const p=new THREE.Mesh(new THREE.SphereGeometry(6,32,16),new THREE.MeshStandardMaterial({color:0x4477aa}));p.position.set(-30,12,-45);g.add(p);
+    g.add(flat(3,0x161a33));
+    lights(g);
+  }else if(i===1){
+    const room=new THREE.Mesh(new THREE.BoxGeometry(10,3.4,10),new THREE.MeshStandardMaterial({color:0x3a3f52,side:THREE.BackSide}));room.position.y=1.7;g.add(room);
+    const fl=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.MeshStandardMaterial({color:0x6b4a32}));fl.rotation.x=-Math.PI/2;fl.position.y=0.005;g.add(fl);
+    g.add(flat(2,0x6a3d8f,0.015));
+    lights(g);
+  }else if(i===2){
+    g.add(skyDome([[0,'#1b1f5e'],[0.35,'#a0457a'],[0.49,'#ff9a5a'],[0.5,'#ffd19a'],[0.52,'#3a3a6a'],[1,'#0c1030']]));
+    const sun=new THREE.Mesh(new THREE.CircleGeometry(7,48),new THREE.MeshBasicMaterial({color:0xffe2a8,fog:false}));sun.position.set(0,10,-90);g.add(sun);
+    g.add(flat(90,0x10224a,-0.02));
+    g.add(flat(2.6,0x8a5a3a,0));
+    lights(g);
+  }else if(i===3){
+    g.add(skyDome([[0,'#6fb7ff'],[0.5,'#cfe8ff'],[1,'#cfe8ff']]));
+    g.add(flat(90,0x3f7d3a));
+    const trunk=new THREE.CylinderGeometry(0.18,0.25,1.6,8),leaf=new THREE.ConeGeometry(1.2,3.6,10);
+    const tm=new THREE.MeshStandardMaterial({color:0x5a3a22}),lm=new THREE.MeshStandardMaterial({color:0x1f5f2c});
+    for(let k=0;k<90;k++){
+      const a=Math.random()*Math.PI*2,r=6+Math.random()*40,s=0.8+Math.random()*0.9;
+      const t=new THREE.Group();
+      const b=new THREE.Mesh(trunk,tm);b.position.y=0.8;
+      const l=new THREE.Mesh(leaf,lm);l.position.y=3.2;
+      t.add(b,l);t.scale.setScalar(s);t.position.set(Math.cos(a)*r,0,Math.sin(a)*r);g.add(t);
+    }
+    lights(g);
+  }else{
+    const mat=new THREE.MeshBasicMaterial({color:0x222222,fog:false});
+    const geo=new THREE.SphereGeometry(100,64,32);geo.scale(-1,1,1);
+    g.add(new THREE.Mesh(geo,mat));g.userData.mat=mat;
+  }
+  return g;
+}
+
+function setEnv(i){
+  if(i===4&&!S.photoUrl){toast('Sube una foto 360 desde la pantalla de inicio');return;}
+  if(!envs[i]){envs[i]=buildEnv(i);scene.add(envs[i]);}
+  envs.forEach((e,k)=>{if(e)e.visible=k===i;});
+  S.env=i;
+  const f=ENV_FOG[i];
+  scene.fog=f?new THREE.Fog(f[0],f[1],f[2]):null;
+  renderer.setClearColor(f?f[0]:0x000000,1);
+  drawMenu();
+}
+function cycleEnv(){let n=(S.env+1)%5;if(n===4&&!S.photoUrl)n=0;setEnv(n);}
+function applyPhoto(){
+  if(!S.photoUrl||!scene)return;
+  new THREE.TextureLoader().load(S.photoUrl,t=>{
+    t.colorSpace=THREE.SRGBColorSpace;
+    if(!envs[4]){envs[4]=buildEnv(4);scene.add(envs[4]);}
+    const m=envs[4].userData.mat;m.map=t;m.color.set(0xffffff);m.needsUpdate=true;
+    setEnv(4);
+  },undefined,()=>toast('No pude leer esa imagen'));
+}
+
+/* ---------- Cursor (mano o mirada) ---------- */
+function makeCursor(){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.95,depthTest:false,side:THREE.DoubleSide});
+  const pm=new THREE.MeshBasicMaterial({color:0x6ea8ff,transparent:true,depthTest:false,side:THREE.DoubleSide});
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.8,1,40),mat);
+  const dot=new THREE.Mesh(new THREE.CircleGeometry(.18,16),mat);
+  const prog=new THREE.Mesh(new THREE.RingGeometry(1.15,1.45,4,1,0,.0001),pm);
+  prog.visible=false;prog.userData.p=0;
+  for(const m of [ring,dot,prog])m.renderOrder=999;
+  g.add(ring,dot,prog);g.userData={mat,prog};scene.add(g);return g;
+}
+function setProg(p){
+  p=Math.round(Math.min(p,1)*20)/20;
+  const m=cursor.userData.prog;if(m.userData.p===p)return;
+  m.userData.p=p;m.visible=p>0;
+  if(p>0){m.geometry.dispose();m.geometry=new THREE.RingGeometry(1.15,1.45,40,1,Math.PI/2,-Math.PI*2*p);}
+}
+
+/* ---------- Ventanas ---------- */
+let nextId=1,lastWin=null;
+function headYaw(){head.getWorldQuaternion(_q);return eu.setFromQuaternion(_q,'YXZ').y;}
+function makeWindow(kind,w,h=w*9/16){
+  const pivot=new THREE.Group();
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:0x101216,side:THREE.DoubleSide}));
+  const edge=new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),new THREE.LineBasicMaterial({color:0x3a5a8a}));
+  mesh.add(edge);pivot.add(mesh);scene.add(pivot);
+  const win={id:nextId++,kind,pivot,mesh,edge,w,h,elW:1280,elH:Math.round(1280*h/w)};
+  mesh.userData.win=win;
+  const n=wins.filter(x=>x.kind!=='menu').length;
+  const k=Math.ceil(n/2),yaw=headYaw()+(n===0?0:(n%2?1:-1)*k*0.62);
+  head.getWorldPosition(_p);
+  pivot.position.set(_p.x-Math.sin(yaw)*2.6,_p.y,_p.z-Math.cos(yaw)*2.6);
+  pivot.lookAt(_p);
+  wins.push(win);return win;
+}
+function setWinSize(win,w,h){
+  win.w=w;win.h=h;
+  win.mesh.geometry.dispose();win.mesh.geometry=new THREE.PlaneGeometry(w,h);
+  win.edge.geometry.dispose();win.edge.geometry=new THREE.EdgesGeometry(win.mesh.geometry);
+}
+function removeWindow(win){
+  const i=wins.indexOf(win);if(i<0||win.kind==='menu')return;wins.splice(i,1);
+  scene.remove(win.pivot);
+  if(win.css){sceneL.remove(win.css[0]);sceneR.remove(win.css[1]);}
+  if(win.pl)win.pl.forEach(p=>{try{p.destroy();}catch(e){}});
+  if(win.video)win.video.srcObject=null;
+  if(lastWin===win)lastWin=null;
+  if(grab&&grab.win===win)grab=null;
+}
+function addScreen(stream){
+  const win=makeWindow('screen',3.6);
+  const v=document.createElement('video');
+  v.srcObject=stream;v.playsInline=true;v.muted=true;v.autoplay=true;
+  v.play().catch(()=>{});
+  const tex=new THREE.VideoTexture(v);tex.colorSpace=THREE.SRGBColorSpace;
+  win.mesh.material=new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide});
+  win.video=v;
+  const fit=()=>{if(v.videoWidth)setWinSize(win,win.w,win.w*v.videoHeight/v.videoWidth);};
+  v.addEventListener('loadedmetadata',fit);v.addEventListener('resize',fit);
+  stream.getVideoTracks()[0].addEventListener('ended',()=>removeWindow(win));
+  return win;
+}
+
+/* ---------- YouTube: un reproductor por ojo, el derecho en silencio y sincronizado ---------- */
+let ytReady=null;
+function loadYT(){
+  if(ytReady)return ytReady;
+  ytReady=new Promise(ok=>{window.onYouTubeIframeAPIReady=ok;
+    const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);});
+  return ytReady;
+}
+const ytKey=i=>JSON.stringify([i.v||'',i.list||'']);
+async function fetchTitle(it){
+  if(!it.v||(it.title&&it.title!=='Video'))return;
+  try{
+    const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+it.v));
+    const j=await r.json();it.title=j.title;store.set('yt',ytList);drawMenu();
+  }catch(e){}
+}
+function remember(info){
+  ytList=ytList.filter(x=>ytKey(x)!==ytKey(info));
+  ytList.unshift({v:info.v,list:info.list,title:info.title||'Video'});
+  ytList=ytList.slice(0,6);store.set('yt',ytList);fetchTitle(ytList[0]);drawMenu();
+}
+function addYouTube(info){
+  if(!info){toast('Ese enlace de YouTube no es válido');return;}
+  remember(info);
+  const win=makeWindow('yt',3.2);
+  win.mesh.material=holeMat;
+  const mk=side=>{
+    const el=document.createElement('div');el.style.cssText='width:1280px;height:'+win.elH+'px;background:#000';
+    const h=document.createElement('div');h.id='yt'+win.id+side;el.appendChild(h);return{el,h};
+  };
+  const a=mk('L'),b=mk('R');
+  const oL=new CSS3DObject(a.el),oR=new CSS3DObject(b.el);
+  sceneL.add(oL);sceneR.add(oR);win.css=[oL,oR];
+  loadYT().then(()=>{
+    if(!wins.includes(win))return;
+    const make=(id,slave)=>{
+      const vars={playsinline:1,rel:0,autoplay:1,mute:1};
+      if(location.protocol.startsWith('http'))vars.origin=location.origin;
+      const opt={width:'1280',height:String(win.elH),playerVars:vars,events:{onReady:e=>{if(!slave&&S.sound)e.target.unMute();}}};
+      if(info.v){opt.videoId=info.v;if(info.list)vars.list=info.list;}else{vars.listType='playlist';vars.list=info.list;}
+      return new YT.Player(id,opt);
+    };
+    win.pl=[make(a.h.id,false),make(b.h.id,true)];
+  });
+  lastWin=win;
+}
+setInterval(()=>{
+  for(const w of wins){
+    if(!w.pl)continue;const[m,s]=w.pl;
+    try{
+      if(typeof m.getPlayerState!=='function'||typeof s.getPlayerState!=='function')continue;
+      const ms=m.getPlayerState(),ss=s.getPlayerState();
+      if(ms===1&&ss!==1)s.playVideo();
+      else if(ms!==1&&ms!==3&&ss===1)s.pauseVideo();
+      if(ms===1||ms===2){const t=m.getCurrentTime();if(Math.abs(t-s.getCurrentTime())>0.35)s.seekTo(t,true);}
+    }catch(e){}
+  }
+},400);
+function toggleYT(win){
+  const list=win&&win.pl?[win]:wins.filter(w=>w.pl);
+  for(const w of list){try{const m=w.pl[0];if(m.getPlayerState()===1)m.pauseVideo();else m.playVideo();}catch(e){}}
+}
+function setSound(on){
+  S.sound=on;
+  for(const w of wins){if(!w.pl)continue;try{if(on)w.pl[0].unMute();else w.pl[0].mute();}catch(e){}}
+  drawMenu();
+}
+
+/* ---------- Menú dentro del VR ---------- */
+let menuBtns=[],menuTex=null;
+function makeMenu(){
+  const c=document.createElement('canvas');c.width=1024;c.height=720;
+  menuTex=new THREE.CanvasTexture(c);menuTex.colorSpace=THREE.SRGBColorSpace;
+  const m=makeWindow('menu',2.4,2.4*720/1024);
+  m.canvas=c;m.edge.visible=false;
+  m.mesh.material=new THREE.MeshBasicMaterial({map:menuTex,transparent:true,side:THREE.DoubleSide});
+  m.pivot.visible=false;
+  return m;
+}
+function rr(g,x,y,w,h,r){g.beginPath();if(g.roundRect)g.roundRect(x,y,w,h,r);else g.rect(x,y,w,h);}
+const FONT='-apple-system,system-ui,sans-serif';
+function tile(g,x,y,w,h,text,o={}){
+  g.fillStyle=o.fill||'#222836';rr(g,x,y,w,h,22);g.fill();
+  if(o.on){g.lineWidth=5;g.strokeStyle='#fff';rr(g,x+2,y+2,w-4,h-4,20);g.stroke();}
+  g.fillStyle=o.dim?'#6d7587':'#fff';g.font=(o.size||'600 30px ')+FONT;
+  g.textAlign='center';g.textBaseline='middle';
+  const t=text.length>16?text.slice(0,15)+'…':text;
+  g.fillText(t,x+w/2,o.low?y+h-30:y+h/2);g.textAlign='left';
+  if(o.fn)menuBtns.push({x,y,w,h,fn:o.fn});
+}
+function label(g,t,y){g.fillStyle='#8a93a6';g.font='600 24px '+FONT;g.textBaseline='middle';g.fillText(t.toUpperCase(),38,y);}
+function drawMenu(){
+  if(!menu)return;
+  const g=menu.canvas.getContext('2d');
+  g.clearRect(0,0,1024,720);menuBtns=[];
+  g.fillStyle='rgba(16,19,26,.95)';rr(g,0,0,1024,720,44);g.fill();
+  g.strokeStyle='rgba(255,255,255,.09)';g.lineWidth=2;rr(g,1,1,1022,718,44);g.stroke();
+  g.textBaseline='middle';g.fillStyle='#e9edf5';g.font='650 40px '+FONT;g.fillText('VR Linux',38,52);
+  g.textAlign='right';g.font='28px '+FONT;g.fillStyle=pcOn?'#3ecf8e':'#8a93a6';
+  g.fillText(pcOn?'Computador conectado':'Código '+myCode,986,52);g.textAlign='left';
+  const X=i=>38+i*190,W=178;
+  label(g,'Fondo',108);
+  ENV_NAMES.forEach((n,i)=>tile(g,X(i),128,W,118,n,{fill:ENV_COL[i],on:i===S.env,low:true,dim:i===4&&!S.photoUrl,fn:()=>setEnv(i)}));
+  label(g,'YouTube',288);
+  for(let i=0;i<2;i++){
+    const it=ytList[i];
+    tile(g,X(i),308,W,84,it?it.title:'—',{dim:!it,size:'600 24px ',fn:it?()=>addYouTube(it):null});
+  }
+  tile(g,X(2),308,W,84,'Play / Pausa',{size:'600 26px ',fn:()=>toggleYT(lastWin)});
+  tile(g,X(3),308,W,84,'Sonido: '+(S.sound?'sí':'no'),{size:'600 26px ',fn:()=>setSound(!S.sound)});
+  tile(g,X(4),308,W,84,'Cerrar ventana',{size:'600 24px ',fn:()=>{if(lastWin)removeWindow(lastWin);else toast('Apunta a una ventana primero');}});
+  label(g,'Vista',432);
+  tile(g,X(0),452,W,84,'Recentrar',{size:'600 26px ',fn:()=>recenter()});
+  tile(g,X(1),452,W,84,S.view==='visor'?'Modo visor':'Pantalla',{size:'600 26px ',fn:()=>{S.view=S.view==='visor'?'pantalla':'visor';store.set('view',S.view);layout();drawMenu();}});
+  tile(g,X(2),452,W,84,'Manos: '+S.hrot*90+'°',{size:'600 26px ',fn:()=>{S.hrot=(S.hrot+1)%4;store.set('hrot',S.hrot);drawMenu();}});
+  tile(g,X(3),452,W,84,'Espejo: '+(S.hmir?'sí':'no'),{size:'600 26px ',fn:()=>{S.hmir=!S.hmir;store.set('hmir',S.hmir);drawMenu();}});
+  label(g,'Mandos',572);
+  tile(g,X(0),592,W,70,'Mover: '+(S.swap?'der':'izq'),{size:'600 24px ',fn:()=>{S.swap=!S.swap;store.set('swap',S.swap);drawMenu();}});
+  tile(g,X(1),592,W,70,'Invertir Y: '+(S.invY?'sí':'no'),{size:'600 24px ',fn:()=>{S.invY=!S.invY;store.set('invY',S.invY);drawMenu();}});
+  g.fillStyle='#6d7587';g.font='22px '+FONT;
+  g.fillText('Abre la mano 1 s para abrir o cerrar este menú. Pellizca para pulsar y mover.',38,692);
+  menuTex.needsUpdate=true;
+}
+function openMenu(){
+  menu.pivot.visible=true;menu.pivot.scale.setScalar(1);
+  const yaw=headYaw();head.getWorldPosition(_p);
+  menu.pivot.position.set(_p.x-Math.sin(yaw)*1.7,_p.y-0.05,_p.z-Math.cos(yaw)*1.7);
+  menu.pivot.lookAt(_p);
+  drawMenu();
+}
+function toggleMenu(){if(menu.pivot.visible)menu.pivot.visible=false;else openMenu();}
+
+/* ---------- Orientación de la cabeza ---------- */
+const ori={a:0,b:0,g:0,has:false},drag={yaw:0,pitch:0};
+const look={yaw:0,pitch:0};
+let needCenter=true,yawOff=0,thetaSet=false;
+const qRaw=new THREE.Quaternion(),qYaw=new THREE.Quaternion(),qPit=new THREE.Quaternion();
+const q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),q0=new THREE.Quaternion();
+const zee=new THREE.Vector3(0,0,1),yAxis=new THREE.Vector3(0,1,0),xAxis=new THREE.Vector3(1,0,0);
+addEventListener('deviceorientation',e=>{
+  if(e.alpha==null)return;
+  if(!ori.has)needCenter=true;
+  ori.a=e.alpha*D;ori.b=e.beta*D;ori.g=e.gamma*D;ori.has=true;
+});
+function recenter(){needCenter=true;look.yaw=0;look.pitch=0;drag.yaw=0;drag.pitch=0;}
+function updateHead(){
+  const land=innerWidth>innerHeight,vr=S.view==='visor';
+  if(ori.has){
+    eu.set(ori.b,ori.a,-ori.g,'YXZ');qRaw.setFromEuler(eu);qRaw.multiply(q1);
+    if(!land&&vr){
+      /* El giro del visor sale de la gravedad: hacia qué lado del teléfono queda "arriba" */
+      _v.set(0,1,0).applyQuaternion(_qi.copy(qRaw).invert());
+      const nt=_v.x>0.3?90:_v.x<-0.3?-90:viewTheta;
+      if(!thetaSet||nt!==viewTheta){const first=!thetaSet;viewTheta=nt;thetaSet=true;needCenter=true;layout();}
+    }
+    const ang=(land?(screen.orientation&&screen.orientation.angle!=null?screen.orientation.angle:(window.orientation||0)):(vr?viewTheta:0))*D;
+    qRaw.multiply(q0.setFromAxisAngle(zee,-ang));
+    if(needCenter){eu.setFromQuaternion(qRaw,'YXZ');yawOff=-eu.y;needCenter=false;}
+  }else{
+    eu.set(drag.pitch,drag.yaw,0,'YXZ');qRaw.setFromEuler(eu);yawOff=0;needCenter=false;
+  }
+  qYaw.setFromAxisAngle(yAxis,yawOff+look.yaw);
+  qPit.setFromAxisAngle(xAxis,look.pitch);
+  head.quaternion.copy(qYaw).multiply(qRaw).multiply(qPit);
+}
+
+/* Toque en pantalla: sirve con el botón del visor tipo Cardboard */
+let down=null;
+function tap(){
+  if(hover){
+    if(hover.win.kind==='menu')pressMenu();
+    else{lastWin=hover.win;toggleYT(hover.win);if(!S.sound)setSound(true);}
+  }else toggleMenu();
+}
+document.addEventListener('pointerdown',e=>{if(!stage.hidden)down={x:e.clientX,y:e.clientY,moved:false,t:performance.now()};});
+document.addEventListener('pointermove',e=>{
+  if(!down)return;
+  const dx=e.clientX-down.x,dy=e.clientY-down.y;
+  if(Math.abs(dx)+Math.abs(dy)>8)down.moved=true;
+  if(!ori.has&&down.moved){drag.yaw-=dx*0.005;drag.pitch=Math.max(-1.4,Math.min(1.4,drag.pitch-dy*0.005));down.x=e.clientX;down.y=e.clientY;}
+});
+document.addEventListener('pointerup',()=>{if(down&&!down.moved)tap();down=null;});
+
+/* ---------- Entrar ---------- */
+$('#go').onclick=async()=>{
+  try{
+    if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted')$('#hint').textContent='Sin permiso de movimiento no se puede girar la cabeza.';
+    }
+  }catch(e){}
+  try{navigator.wakeLock.request('screen');}catch(e){}
+  home.hidden=true;stage.hidden=false;started=true;
+  initScene();layout();setEnv(0);
+  pendingStreams.splice(0).forEach(addScreen);
+  pendingYt.splice(0).forEach(addYouTube);
+  if(S.photoUrl)applyPhoto();
+  openMenu();
+  animate();
+  startHands();
+};
+
+/* ---------- Mandos: stick izquierdo mueve, stick derecho mira (arriba, abajo, izquierda, derecha) ---------- */
+function readPads(){
+  const ps=navigator.getGamepads?[...navigator.getGamepads()].filter(Boolean):[];
+  let L=[0,0],R=[0,0];const b=[];
+  ps.forEach((p,i)=>{
+    const id=(p.id||'').toLowerCase(),a=p.axes;
+    if(a.length>=4){L=[a[0]||0,a[1]||0];R=[a[2]||0,a[3]||0];}       /* Pro Controller o par de Joy-Con */
+    else if(id.includes('(l)'))L=[a[0]||0,a[1]||0];                  /* Joy-Con izquierdo suelto */
+    else if(id.includes('(r)'))R=[a[0]||0,a[1]||0];                  /* Joy-Con derecho suelto */
+    else if(i===0)L=[a[0]||0,a[1]||0];else R=[a[0]||0,a[1]||0];
+    p.buttons.forEach((x,j)=>{b[j]=b[j]||x.pressed;});
+  });
+  if(S.swap)[L,R]=[R,L];
+  const dz=v=>Math.abs(v)<.15?0:v;
+  return{L:L.map(dz),R:R.map(dz),b};
+}
+
+/* ---------- Manos ---------- */
+let handVideo=null,hl=null,handOn=false,H0=null,H1=null,lastSeen=0,lastVT=-1,lastHT=0;
+const prevP=[false,false];
+const dist2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function analyze(lm){
+  const palm=dist2(lm[0],lm[9])||1e-3;
+  const pr=dist2(lm[4],lm[8])/palm;
+  const ext=[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>dist2(lm[t],lm[0])>dist2(lm[p],lm[0])*1.12);
+  const open=ext&&dist2(lm[4],lm[5])/palm>0.5;
+  const c=open?lm[9]:{x:(lm[4].x+lm[8].x)/2,y:(lm[4].y+lm[8].y)/2};
+  return{x:c.x,y:c.y,palm,pr,open};
+}
+function toAngles(x,y){
+  let dx=x-.5,dy=.5-y;
+  if(S.hmir)dx=-dx;
+  for(let i=0;i<S.hrot;i++){const t=dx;dx=dy;dy=-t;}
+  const rot=innerWidth<=innerHeight&&S.view==='visor';
+  const th=(rot?viewTheta:0)*D,c=Math.cos(th),s=Math.sin(th);
+  const ax=dx*50*D,ay=dy*65*D;
+  return{yaw:-(ax*c-ay*s)*1.25,pitch:(ax*s+ay*c)*1.25};
+}
+function stopHands(){
+  handOn=false;H0=H1=null;
+  if(handVideo){if(handVideo.srcObject)handVideo.srcObject.getTracks().forEach(t=>t.stop());handVideo.remove();}
+  handVideo=null;
+  if(hl){try{hl.close();}catch(e){}}
+  hl=null;
+}
+async function startHands(){
+  let step='la cámara';
+  try{
+    if(!window.isSecureContext)throw new Error('Abre la página con https://, no como archivo.');
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Este navegador no permite usar la cámara aquí.');
+    toast('Permite la cámara para usar las manos',5000);
+    let st;
+    try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});}
+    catch(e1){if(e1&&(e1.name==='NotAllowedError'||e1.name==='SecurityError'))throw e1;st=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}
+    handVideo=document.createElement('video');
+    handVideo.setAttribute('playsinline','');handVideo.setAttribute('muted','');
+    handVideo.playsInline=true;handVideo.muted=true;handVideo.autoplay=true;handVideo.srcObject=st;
+    handVideo.style.cssText='position:fixed;left:0;bottom:0;width:64px;height:48px;opacity:.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(handVideo);
+    await handVideo.play();
+    step='el detector de manos';
+    toast('Cargando detector de manos…',15000);
+    const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const vision=await import(base+'/vision_bundle.mjs');
+    const fs=await vision.FilesetResolver.forVisionTasks(base+'/wasm');
+    const model='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+    const mk=d=>vision.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numHands:2});
+    try{hl=await mk('GPU');}catch(eg){hl=await mk('CPU');}
+    handOn=true;lastVT=-1;
+    toast('Manos listas. Abre la mano 1 s para el menú.',4000);
+  }catch(e){
+    stopHands();
+    let why=(e&&(e.message||e.name))||String(e);
+    if(e&&e.name==='NotAllowedError')why='permiso denegado. Ajustes > Safari > Cámara > Preguntar, y recarga.';
+    else if(e&&e.name==='NotFoundError')why='no hay cámara.';
+    else if(e&&e.name==='NotReadableError')why='la cámara está en uso por otra app.';
+    toast('Manos no disponibles ('+step+'): '+why+' Puedes usar mandos o tocar la pantalla.',9000);
+  }
+}
+function handStep(now){
+  if(!hl||!handVideo||handVideo.readyState<2||handVideo.currentTime===lastVT||now-lastHT<33)return;
+  lastHT=now;lastVT=handVideo.currentTime;
+  let r;try{r=hl.detectForVideo(handVideo,now);}catch(e){return;}
+  const hs=(r.landmarks||[]).slice(0,2).map((lm,i)=>{
+    const a=analyze(lm);
+    a.pinch=prevP[i]?a.pr<0.62:a.pr<0.4;prevP[i]=a.pinch;
+    Object.assign(a,toAngles(a.x,a.y));return a;
+  });
+  if(hs[0]){
+    if(H0){hs[0].yaw=H0.yaw+(hs[0].yaw-H0.yaw)*0.45;hs[0].pitch=H0.pitch+(hs[0].pitch-H0.pitch)*0.45;}
+    H0=hs[0];lastSeen=now;
+  }else if(now-lastSeen>250){H0=null;prevP[0]=false;}
+  H1=hs[1]||null;
+}
+
+/* ---------- Puntero, pellizco y arrastre ---------- */
+let hover=null,grab=null,two=null,prevPinch=false,prevB=[],openT=0,openLatch=false;
+const org=new THREE.Vector3(),fwd=new THREE.Vector3(),hq=new THREE.Quaternion(),ray=new THREE.Raycaster();
+function pressMenu(){
+  if(!hover||hover.win.kind!=='menu'||!hover.hit.uv)return false;
+  const px=hover.hit.uv.x*1024,py=(1-hover.hit.uv.y)*720;
+  const b=menuBtns.find(b=>px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h);
+  if(b&&b.fn){b.fn();return true;}
+  return false;
+}
+function startGrab(){
+  const w=hover.win;if(w.kind!=='menu')lastWin=w;
+  grab={win:w,d:org.distanceTo(w.pivot.position),palm0:H0?H0.palm:0};
+}
+function updateInput(dt){
+  const pd=readPads();
+  look.yaw-=pd.R[0]*dt*1.9;
+  look.pitch=Math.max(-1.3,Math.min(1.3,look.pitch+(S.invY?1:-1)*pd.R[1]*dt*1.7));
+  if(pd.L[0]||pd.L[1]){
+    const yaw=headYaw(),sp=2.2*dt;
+    rig.position.x+=(Math.cos(yaw)*pd.L[0]+Math.sin(yaw)*pd.L[1])*sp;
+    rig.position.z+=(-Math.sin(yaw)*pd.L[0]+Math.cos(yaw)*pd.L[1])*sp;
+    rig.position.clampLength(0,20);
+  }
+  head.getWorldPosition(org);head.getWorldQuaternion(hq);
+  const dir=fwd.set(0,0,-1);
+  if(handOn&&H0){eu.set(H0.pitch,H0.yaw,0,'YXZ');dir.applyEuler(eu);}
+  dir.applyQuaternion(hq);
+  ray.set(org,dir);ray.far=30;
+  const hit=ray.intersectObjects(wins.filter(w=>w.pivot.visible).map(w=>w.mesh),false)[0];
+  hover=hit?{win:hit.object.userData.win,hit}:null;
+  const cd=hit?Math.max(0.3,hit.distance-0.02):2.5;
+  cursor.position.copy(org).addScaledVector(dir,cd);cursor.scale.setScalar(cd*0.028);cursor.lookAt(org);
+
+  const pinchNow=!!((H0&&H0.pinch)||pd.b[0]);
+  if(pinchNow&&!prevPinch&&hover){if(!pressMenu())startGrab();}
+  if(!pinchNow&&prevPinch){grab=null;two=null;}
+  prevPinch=pinchNow;
+  cursor.userData.mat.color.set(pinchNow?0x6ea8ff:0xffffff);
+
+  /* gesto de menú: mano abierta 0,9 s */
+  if(H0&&H0.open&&!H0.pinch)openT+=dt;else openT=0;
+  if(openT<=0)openLatch=false;
+  setProg(openLatch?0:openT/0.9);
+  if(openT>=0.9&&!openLatch){openLatch=true;if(menu.pivot.visible)menu.pivot.visible=false;else openMenu();}
+
+  const ed=j=>pd.b[j]&&!prevB[j];
+  if(ed(1)&&hover&&hover.win.kind!=='menu')removeWindow(hover.win);
+  if(ed(2))recenter();
+  if(ed(3))toggleYT(hover&&hover.win.kind!=='menu'?hover.win:lastWin);
+  if(ed(8))cycleEnv();
+  if(ed(9))toggleMenu();
+  prevB=pd.b;
+
+  const target=grab?grab.win:(hover&&hover.win);
+  if(target&&(pd.b[4]||pd.b[5])){
+    target.pivot.scale.multiplyScalar(1+(pd.b[5]?1:-1)*dt*0.8);
+    target.pivot.scale.clampScalar(0.3,4);
+  }
+  if(grab){
+    if(H0&&H1&&H0.pinch&&H1.pinch){
+      const dd=Math.hypot(H0.x-H1.x,H0.y-H1.y);
+      if(!two)two={dd,s:grab.win.pivot.scale.x};
+      else grab.win.pivot.scale.setScalar(THREE.MathUtils.clamp(two.s*dd/two.dd,0.3,4));
+    }else two=null;
+    if(pd.b[6])grab.d*=1-dt*0.8;
+    if(pd.b[7])grab.d*=1+dt*0.8;
+    grab.d=THREE.MathUtils.clamp(grab.d,0.8,10);
+    let d=grab.d;
+    if(H0&&H0.pinch&&grab.palm0)d=THREE.MathUtils.clamp(grab.d*grab.palm0/H0.palm,0.8,10);
+    _p.copy(org).addScaledVector(dir,d);
+    grab.win.pivot.position.lerp(_p,0.6);
+    grab.win.pivot.lookAt(org);
+  }
+  for(const w of wins){
+    if(w.kind==='menu')continue;
+    w.edge.material.color.setHex((grab&&grab.win===w)?0xffcc33:(hover&&hover.win===w?0xffffff:0x3a5a8a));
+  }
+}
+
+/* ---------- Dibujo ---------- */
+let last=performance.now();
+function syncCss(){
+  for(const w of wins){
+    if(!w.css)continue;
+    w.pivot.updateWorldMatrix(true,false);
+    w.pivot.matrixWorld.decompose(_p,_q,_s);
+    for(const o of w.css){o.position.copy(_p);o.quaternion.copy(_q);o.scale.setScalar(_s.x*w.w/w.elW);}
+  }
+  camL.matrixWorld.decompose(cssCamL.position,cssCamL.quaternion,_s);
+  camR.matrixWorld.decompose(cssCamR.position,cssCamR.quaternion,_s);
+}
+function animate(){
+  requestAnimationFrame(animate);
+  const now=performance.now(),dt=Math.min(0.1,(now-last)/1000);last=now;
+  handStep(now);
+  updateHead();
+  updateInput(dt);
+  scene.updateMatrixWorld(true);
+  renderer.setScissorTest(false);renderer.clear();renderer.setScissorTest(true);
+  if(STEREO){
+    renderer.setViewport(0,0,EW,SH);renderer.setScissor(0,0,EW,SH);renderer.render(scene,camL);
+    renderer.setViewport(EW,0,EW,SH);renderer.setScissor(EW,0,EW,SH);renderer.render(scene,camR);
+  }else{
+    renderer.setViewport(0,0,SW,SH);renderer.setScissor(0,0,SW,SH);renderer.render(scene,camL);
+  }
+  syncCss();
+  cssL.render(sceneL,cssCamL);
+  if(STEREO)cssR.render(sceneR,cssCamR);
+}
+</script>
+</body>
+</html>
+
+</body></html>
